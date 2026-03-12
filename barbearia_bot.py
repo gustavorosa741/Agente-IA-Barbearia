@@ -116,61 +116,215 @@ def salvar_agendamento(nome, horario):
 # BOT
 # =========================
 
-async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+DIAS = ["quinta", "sexta", "sabado"]
+
+HORARIOS = [
+"09:00","09:30",
+"10:00","10:30",
+"11:00","11:30",
+"13:00","13:30",
+"14:00","14:30",
+"15:00","15:30",
+"16:00","16:30",
+"17:00"
+]
+
+def pegar_horarios_ocupados(dia):
+
+    dados = sheet.get_all_values()
+
+    ocupados = []
+
+    for linha in dados[1:]:
+
+        if linha[1].lower() == dia:
+
+            ocupados.append(linha[2])
+
+    return ocupados
+
+def verificar_nome_existente(nome):
+
+    dados = sheet.get_all_values()
+
+    for linha in dados[1:]:
+
+        if linha[0].lower() == nome.lower():
+
+            return True
+
+    return False
+
+def consultar_agendamento(nome):
+
+    dados = sheet.get_all_values()
+
+    for linha in dados[1:]:
+
+        if linha[0].lower() == nome.lower():
+
+            return linha
+
+    return None
+
+def salvar_agendamento(nome, dia, horario):
+
+    sheet.append_row([
+        nome,
+        dia,
+        horario,
+        "Confirmado"
+    ])
+
+
+usuarios = {}
+
+async def responder(update, context):
 
     user_id = update.effective_chat.id
-    texto = update.message.text
-
-    tipo = classificar_mensagem(texto)
+    texto = update.message.text.lower()
 
     if user_id not in usuarios:
-        usuarios[user_id] = {}
+        usuarios[user_id] = {"estado":"inicio"}
 
-    if tipo == "SAUDACAO":
+    estado = usuarios[user_id]["estado"]
 
-        await update.message.reply_text(
-        "Olá! Bem-vindo à barbearia ✂️\nQual seu nome?"
-        )
-
-    elif tipo == "NOME":
-
-        nome = extrair_nome(texto)
-
-        usuarios[user_id]["nome"] = nome
+    # MENU
+    if estado == "inicio":
 
         await update.message.reply_text(
-        f"Prazer {nome}! Qual horário deseja?"
+        "Olá! ✂️\n\n"
+        "1️⃣ Marcar agendamento\n"
+        "2️⃣ Consultar agendamento\n\n"
+        "Digite 1 ou 2"
         )
 
-    elif tipo == "HORARIO":
+        usuarios[user_id]["estado"] = "menu"
 
-        horario = extrair_horario(texto)
+    elif estado == "menu":
 
-        if horario:
+        if texto == "1":
 
-            usuarios[user_id]["horario"] = horario
-
-            nome = usuarios[user_id].get("nome","Cliente")
-
-            salvar_agendamento(nome, horario)
+            usuarios[user_id]["estado"] = "nome_agendamento"
 
             await update.message.reply_text(
-            f"✅ Agendamento confirmado\n\n"
-            f"Nome: {nome}\n"
-            f"Horário: {horario}"
+            "Informe seu nome completo:"
+            )
+
+        elif texto == "2":
+
+            usuarios[user_id]["estado"] = "nome_consulta"
+
+            await update.message.reply_text(
+            "Informe seu nome completo:"
             )
 
         else:
 
             await update.message.reply_text(
-            "Não consegui identificar o horário. Ex: 14:30"
+            "Digite apenas 1 ou 2."
             )
 
-    else:
+    # ======================
+    # NOVO AGENDAMENTO
+    # ======================
+
+    elif estado == "nome_agendamento":
+
+        usuarios[user_id]["nome"] = texto.title()
+        usuarios[user_id]["estado"] = "dia"
 
         await update.message.reply_text(
-        "Pode me informar seu nome ou horário?"
+        "Escolha o dia:\n\n"
+        "Quinta\n"
+        "Sexta\n"
+        "Sabado"
         )
+
+    elif estado == "dia":
+
+        if texto not in DIAS:
+
+            await update.message.reply_text(
+            "Dia inválido.\nEscolha: quinta, sexta ou sabado"
+            )
+            return
+
+        usuarios[user_id]["dia"] = texto
+
+        horarios_ocupados = pegar_horarios_ocupados(texto)
+
+        livres = [h for h in HORARIOS if h not in horarios_ocupados]
+
+        usuarios[user_id]["horarios_livres"] = livres
+        usuarios[user_id]["estado"] = "horario"
+
+        await update.message.reply_text(
+        "Horários disponíveis:\n\n" + "\n".join(livres)
+        )
+
+    elif estado == "horario":
+
+        if texto not in usuarios[user_id]["horarios_livres"]:
+
+            await update.message.reply_text(
+            "Escolha um horário disponível."
+            )
+            return
+
+        nome = usuarios[user_id]["nome"]
+        dia = usuarios[user_id]["dia"]
+        horario = texto
+
+        if verificar_nome_existente(nome):
+
+            await update.message.reply_text(
+            "Você já possui um agendamento esta semana."
+            )
+            usuarios[user_id]["estado"] = "inicio"
+            return
+
+        salvar_agendamento(nome, dia, horario)
+
+        await update.message.reply_text(
+        f"✅ Agendamento confirmado\n\n"
+        f"Nome: {nome}\n"
+        f"Dia: {dia}\n"
+        f"Horário: {horario}"
+        )
+
+        usuarios[user_id]["estado"] = "inicio"
+
+    # ======================
+    # CONSULTAR AGENDAMENTO
+    # ======================
+
+    elif estado == "nome_consulta":
+
+        nome = texto.title()
+
+        agendamento = consultar_agendamento(nome)
+
+        if agendamento:
+
+            await update.message.reply_text(
+            f"📅 Você possui agendamento:\n\n"
+            f"Dia: {agendamento[1]}\n"
+            f"Horário: {agendamento[2]}"
+            )
+
+        else:
+
+            await update.message.reply_text(
+            "Você não possui agendamento esta semana."
+            )
+
+        usuarios[user_id]["estado"] = "inicio"
+
+    
+
+
+
 
 # =========================
 # START BOT
